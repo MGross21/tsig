@@ -50,7 +50,7 @@ jobs:
             tar czf "$name.tar.gz" "$name"
             archive="$name.tar.gz"
           fi
-          shasum -a 256 "$archive" > "$archive.sha256"
+          if command -v sha256sum >/dev/null; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi > "$archive.sha256"
           echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with:
