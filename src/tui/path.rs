@@ -9,7 +9,10 @@ pub fn parse(input: &str) -> Option<PathBuf> {
     let unquoted = ['\'', '"']
         .iter()
         .find_map(|&q| line.strip_prefix(q).and_then(|l| l.strip_suffix(q)))
-        .map_or_else(|| unescape(line), str::to_owned);
+        .map_or_else(
+            || if cfg!(windows) { line.to_owned() } else { unescape(line) },
+            str::to_owned,
+        );
     let text = match unquoted.strip_prefix("file://") {
         Some(uri) => percent_decode(uri.trim_start_matches("localhost")),
         None => unquoted,
@@ -50,9 +53,9 @@ fn percent_decode(s: &str) -> String {
 }
 
 fn expand_home(s: &str) -> PathBuf {
-    match (s.strip_prefix('~'), std::env::var_os("HOME")) {
+    match (s.strip_prefix('~'), std::env::home_dir()) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
-            PathBuf::from(home).join(rest.trim_start_matches('/'))
+            home.join(rest.trim_start_matches('/'))
         }
         _ => PathBuf::from(s),
     }
@@ -70,6 +73,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn escaped_spaces() {
         assert_eq!(parse(r"/a/Swim\ Good.mp3"), Some("/a/Swim Good.mp3".into()));
     }
@@ -82,7 +86,7 @@ mod tests {
 
     #[test]
     fn home_directory() {
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let home = std::env::home_dir().unwrap();
         assert_eq!(parse("~/x.mp3"), Some(home.join("x.mp3")));
         assert_eq!(parse("~user/x.mp3"), Some("~user/x.mp3".into()));
     }
