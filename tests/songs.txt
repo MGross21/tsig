@@ -1,0 +1,20 @@
+# Reference meter and key for the local corpus in songs/ (gitignored). Format: <signature> <key or -> <file name>
+4/4 E:min Another One Bites the Dust.mp3
+4/4 F#:min Billie Jean.mp3
+4/4 F#:min Get Lucky.mp3
+4/4 - Swim Good.mp3
+3/4 - Manic Depression.mp3
+3/4 - Moon River.mp3
+3/4 C:maj Piano Man.mp3
+3/4 C:min Waltz No 2.mp3
+3/4 D:maj Waltz of the Flowers.mp3
+6/8 A:min House of the Rising Sun.mp3
+6/8 E:min Nothing Else Matters.mp3
+6/8 C:min We Are the Champions.mp3
+12/8 C:maj Hallelujah.mp3
+5/4 - 15 Step.mp3
+5/4 G:min Mission Impossible.mp3
+5/4 Eb:min Take Five.mp3
+7/4 B:min Money.mp3
+7/4 - Solsbury Hill.mp3
+7/4 - Unsquare Dance.mp3
