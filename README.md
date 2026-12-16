@@ -33,8 +33,10 @@ Linux needs ALSA headers (`libasound2-dev`, `alsa-lib-devel`, or `nix develop`).
 ## Use
 
 ```bash
-tsig                  # launch, then drop a file onto the terminal, type a path, or press tab to browse
+tsig                  # launch, then drop a file onto the terminal, type a path, press tab to browse, or ctrl-l to listen
 tsig song.mp3         # open a file straight away
+tsig --listen         # follow the default input device live
+tsig devices          # list input devices; pick one with --device <id or part of its name>
 tsig analyze *.mp3    # print the meter, tempo and key of each file
 ```
 
@@ -47,6 +49,7 @@ Reads MP3, WAV, FLAC, OGG, M4A/AAC and AIFF.
 | `space` | Play / pause |   | `+` `-` | Zoom the waveform |
 | `←` `→` | Seek 5 s |   | `o` | Open another file |
 | `0` | Back to start |   | `q` | Quit |
+| `r` | Reset (live) |   |  |  |
 
 ## How it works
 

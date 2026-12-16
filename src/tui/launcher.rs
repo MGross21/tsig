@@ -11,7 +11,7 @@ use tui_big_text::{BigText, PixelSize};
 
 use super::{Action, path, theme};
 
-/// Start screen: drop a file onto the terminal, type a path, or browse.
+/// Start screen: drop a file onto the terminal, type a path, browse, or listen live.
 #[derive(Default)]
 pub struct Launcher {
     input: String,
@@ -38,6 +38,9 @@ impl Launcher {
             KeyCode::Esc => Some(Action::Quit),
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 Some(Action::Quit)
+            }
+            KeyCode::Char('l') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                Some(Action::Listen)
             }
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.input.clear();
@@ -125,8 +128,13 @@ impl Launcher {
         }
 
         frame.render_widget(
-            Paragraph::new(theme::hints(&[("enter", "open"), ("tab", "browse"), ("esc", "quit")]))
-                .centered(),
+            Paragraph::new(theme::hints(&[
+                ("enter", "open"),
+                ("tab", "browse"),
+                ("ctrl-l", "listen"),
+                ("esc", "quit"),
+            ]))
+            .centered(),
             keys,
         );
     }
@@ -164,6 +172,14 @@ mod tests {
         let mut launcher = Launcher::default();
         assert!(launcher.paste("/missing/x.mp3").is_none());
         assert_eq!(launcher.input, "/missing/x.mp3");
+    }
+
+    #[test]
+    fn ctrl_l_listens() {
+        let mut launcher = Launcher::default();
+        let key = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL);
+        assert!(matches!(launcher.key(key), Some(Action::Listen)));
+        assert!(launcher.input.is_empty());
     }
 
     #[test]
