@@ -17,18 +17,16 @@ use ratatui::{
     widgets::Paragraph,
 };
 use tsig::{
-    analysis::{Analyzer, Snapshot, TimeSignature},
+    analysis::{Analyzer, Snapshot},
     audio::{Playback, Track},
 };
-use tui_big_text::{BigText, PixelSize};
 
 use super::{
-    Action, theme,
+    Action, ZOOM_LEVELS, reading, theme,
     waveform::{Envelope, Viewport, Waveform},
 };
 
 const SEEK_SECONDS: f32 = 5.0;
-const ZOOM_LEVELS: [f32; 5] = [3.0, 5.0, 8.0, 12.0, 20.0];
 const CHUNK_SECONDS: f32 = 0.25;
 const LEAD_SECONDS: f32 = 10.0;
 const PACE: Duration = Duration::from_millis(20);
@@ -130,16 +128,19 @@ impl Player {
 
         let now = self.playback.position();
         let snapshot = self.current();
-        let viewport = Viewport { now, span: ZOOM_LEVELS[self.zoom], area: wave };
+        let viewport = Viewport { now, span: ZOOM_LEVELS[self.zoom], area: wave, anchor: 0.5 };
 
         self.render_header(frame, header, snapshot);
-        self.render_meter(frame, meter, snapshot, now);
+        reading::meter(frame, meter, snapshot, now, false);
         frame.render_widget(
             Paragraph::new(Span::styled("▼", theme::text())),
-            Rect { x: viewport.center(), width: 1, ..top },
+            Rect { x: viewport.playhead(), width: 1, ..top },
         );
-        frame.render_widget(Waveform { envelope: &self.envelope, viewport }, wave);
-        render_ticks(frame, Viewport { area: ticks, ..viewport }, snapshot);
+        frame.render_widget(
+            Waveform { envelope: &self.envelope, viewport, past: theme::PLAYED },
+            wave,
+        );
+        reading::ticks(frame, Viewport { area: ticks, ..viewport }, snapshot);
         self.render_progress(frame, progress, now);
         frame.render_widget(
             Paragraph::new(theme::hints(&[
@@ -167,75 +168,13 @@ impl Player {
             left.push(Span::styled("  muted", theme::dim()));
         }
         frame.render_widget(Paragraph::new(Line::from(left)), area);
-
-        let right = snapshot.map_or_else(Line::default, |s| {
-            let mut spans = vec![
-                Span::styled(format!("{:.0}", s.bpm), theme::text()),
-                Span::styled(" bpm", theme::dim()),
-            ];
-            if let Some(key) = s.key {
-                spans.push(Span::styled("   ", theme::dim()));
-                spans.push(Span::styled(key.to_string(), theme::text()));
-            }
-            Line::from(spans)
-        });
-        frame.render_widget(Paragraph::new(right).right_aligned(), area);
-    }
-
-    fn render_meter(&self, frame: &mut Frame, area: Rect, snapshot: Option<&Snapshot>, now: f32) {
-        let [glyph, _, details] = Layout::horizontal([
-            Constraint::Length(18),
-            Constraint::Length(4),
-            Constraint::Length(34),
-        ])
-        .flex(ratatui::layout::Flex::Center)
-        .areas(area);
-
-        let Some(snapshot) = snapshot else {
-            let dots = ".".repeat(1 + (now * 2.0) as usize % 3);
-            frame.render_widget(
-                Paragraph::new(vec![
-                    Line::default(),
-                    Line::default(),
-                    Line::default(),
-                    Line::from(Span::styled(format!("listening{dots}"), theme::dim())),
-                ])
-                .centered(),
-                area,
-            );
-            return;
-        };
-
-        let [numerator, denominator] =
-            Layout::vertical([Constraint::Length(4), Constraint::Length(4)])
-                .spacing(1)
-                .areas(glyph);
-        let big = |text: String, style: Style| {
-            BigText::builder()
-                .pixel_size(PixelSize::Quadrant)
-                .style(style)
-                .lines(vec![text.into()])
-                .centered()
-                .build()
-        };
-        frame.render_widget(big(snapshot.signature.beats.to_string(), theme::title()), numerator);
-        frame.render_widget(big(snapshot.signature.unit.to_string(), theme::accent()), denominator);
-
-        let (beat, _) = snapshot.bar_position(now);
-        let mut lines = vec![Line::default(), beat_dots(snapshot.signature, beat), Line::default()];
-        lines.extend(
-            snapshot
-                .ranking
-                .iter()
-                .take(3)
-                .map(|&(sig, p)| ranking_bar(sig, p, sig == snapshot.signature)),
-        );
-        frame.render_widget(Paragraph::new(lines), details);
+        frame
+            .render_widget(Paragraph::new(reading::summary(snapshot, false)).right_aligned(), area);
     }
 
     fn render_progress(&self, frame: &mut Frame, area: Rect, now: f32) {
         let total = self.playback.duration();
-        let (elapsed, remaining) = (clock(now), clock(total));
+        let (elapsed, remaining) = (reading::clock(now), reading::clock(total));
         let width =
             area.width.saturating_sub(elapsed.len() as u16 + remaining.len() as u16 + 4) as usize;
         let played = ((now / total.max(1e-6)) * width as f32).round() as usize;
@@ -253,78 +192,5 @@ impl Player {
             Span::styled(remaining, theme::dim()),
         ]);
         frame.render_widget(Paragraph::new(line), area);
-    }
-}
-
-fn beat_dots(signature: TimeSignature, beat: usize) -> Line<'static> {
-    let mut spans = Vec::new();
-    for i in 0..usize::from(signature.beats) {
-        if i > 0 {
-            let group = signature.is_compound() && i % 3 == 0;
-            spans.push(Span::raw(if group { "   " } else { " " }));
-        }
-        let style = match (i == beat, i == 0) {
-            (true, true) => Style::new().fg(theme::DOWNBEAT),
-            (true, false) => theme::accent(),
-            (false, _) => Style::new().fg(theme::FAINT),
-        };
-        spans.push(Span::styled(if i == beat { "●" } else { "○" }, style));
-    }
-    Line::from(spans)
-}
-
-fn ranking_bar(signature: TimeSignature, probability: f32, top: bool) -> Line<'static> {
-    const WIDTH: usize = 20;
-    let filled = (probability * WIDTH as f32).round() as usize;
-    let label_style = if top { theme::text() } else { theme::dim() };
-    Line::from(vec![
-        Span::styled(format!("{:>5} ", signature.to_string()), label_style),
-        Span::styled(
-            "━".repeat(filled),
-            if top { theme::accent() } else { Style::new().fg(theme::PLAYED) },
-        ),
-        Span::styled("─".repeat(WIDTH - filled.min(WIDTH)), Style::new().fg(theme::FAINT)),
-        Span::styled(format!(" {:>3.0}%", probability * 100.0), label_style),
-    ])
-}
-
-fn render_ticks(frame: &mut Frame, viewport: Viewport, snapshot: Option<&Snapshot>) {
-    let area = viewport.area;
-    let buf = frame.buffer_mut();
-    if let Some(snapshot) = snapshot {
-        let half = viewport.span / 2.0;
-        for (time, downbeat) in snapshot.grid(viewport.now - half, viewport.now + half) {
-            let Some(x) = viewport.column(time) else { continue };
-            let (symbol, color) =
-                if downbeat { ("┃", theme::DOWNBEAT) } else { ("╵", theme::DIM) };
-            buf[(x, area.y)].set_symbol(symbol).set_fg(viewport.fade(x, color));
-        }
-    }
-    buf[(viewport.center(), area.y)].set_symbol("▲").set_fg(theme::TEXT);
-}
-
-fn clock(seconds: f32) -> String {
-    let s = seconds.max(0.0) as u32;
-    format!("{}:{:02}", s / 60, s % 60)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clock_formats_minutes() {
-        assert_eq!(clock(0.0), "0:00");
-        assert_eq!(clock(257.2), "4:17");
-    }
-
-    #[test]
-    fn compound_dots_are_grouped() {
-        let text: String = beat_dots(TimeSignature::SIX_EIGHT, 4)
-            .spans
-            .iter()
-            .map(|s| s.content.clone())
-            .collect();
-        assert_eq!(text, "○ ○ ○   ○ ● ○");
     }
 }

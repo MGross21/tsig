@@ -1,6 +1,6 @@
 [package]
 name = "tsig"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Real-time time signature estimation for music, in your terminal"
 license = "MIT"
@@ -12,6 +12,7 @@ color-eyre = "0.6.5"
 crossterm = "0.29.0"
 ratatui = "0.30.2"
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "symphonia-all"] }
+rtrb = "0.4"
 rustfft = "6.4.1"
 thiserror = "2"
 tui-big-text = "0.8.10"

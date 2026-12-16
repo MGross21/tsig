@@ -1,7 +1,9 @@
 mod browser;
 mod launcher;
+mod live;
 mod path;
 mod player;
+mod reading;
 mod theme;
 mod waveform;
 
@@ -28,18 +30,29 @@ use tsig::audio::{LoadError, Track};
 
 use browser::Browser;
 use launcher::Launcher;
+use live::Live;
 use player::Player;
 use waveform::Envelope;
 
 const FRAME: Duration = Duration::from_millis(16);
 const IDLE: Duration = Duration::from_millis(500);
 const SPINNER: [&str; 8] = ["⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"];
+/// Seconds of audio across the waveform at each zoom step.
+const ZOOM_LEVELS: [f32; 5] = [3.0, 5.0, 8.0, 12.0, 20.0];
 
 pub enum Action {
     Open(PathBuf),
     Browse(PathBuf),
+    Listen,
     Back,
     Quit,
+}
+
+/// What the interface shows first.
+pub enum Start {
+    Launcher,
+    File(PathBuf),
+    Listen,
 }
 
 enum Screen {
@@ -47,6 +60,7 @@ enum Screen {
     Browser(Browser),
     Loading(Loading),
     Player(Box<Player>),
+    Live(Box<Live>),
 }
 
 struct Loading {
@@ -75,17 +89,20 @@ impl Loading {
 struct App {
     screen: Screen,
     mute: bool,
+    device: Option<String>,
     quit: bool,
 }
 
-pub fn run(file: Option<PathBuf>, mute: bool) -> Result<()> {
+pub fn run(start: Start, device: Option<String>, mute: bool) -> Result<()> {
     let mut terminal = ratatui::init();
     execute!(stdout(), EnableBracketedPaste)?;
-    let screen = file.map_or_else(
-        || Screen::Launcher(Launcher::default()),
-        |f| Screen::Loading(Loading::start(f)),
-    );
-    let result = App { screen, mute, quit: false }.run(&mut terminal);
+    let mut app = App { screen: Screen::Launcher(Launcher::default()), mute, device, quit: false };
+    match start {
+        Start::Launcher => {}
+        Start::File(path) => app.apply(Action::Open(path)),
+        Start::Listen => app.apply(Action::Listen),
+    }
+    let result = app.run(&mut terminal);
     execute!(stdout(), DisableBracketedPaste)?;
     ratatui::restore();
     result
@@ -97,7 +114,7 @@ impl App {
             self.tick();
             terminal.draw(|frame| self.render(frame))?;
             let timeout = match self.screen {
-                Screen::Loading(_) | Screen::Player(_) => FRAME,
+                Screen::Loading(_) | Screen::Player(_) | Screen::Live(_) => FRAME,
                 _ => IDLE,
             };
             if event::poll(timeout)? {
@@ -113,6 +130,7 @@ impl App {
     fn tick(&mut self) {
         match &mut self.screen {
             Screen::Player(player) => player.tick(),
+            Screen::Live(live) => live.tick(),
             Screen::Loading(loading) => match loading.result.try_recv() {
                 Ok(Ok((track, envelope))) => {
                     self.screen =
@@ -130,13 +148,14 @@ impl App {
     fn handle(&mut self, event: Event) -> Option<Action> {
         match (event, &mut self.screen) {
             (Event::Paste(text), Screen::Launcher(launcher)) => launcher.paste(&text),
-            (Event::Paste(text), Screen::Player(_) | Screen::Browser(_)) => {
+            (Event::Paste(text), Screen::Player(_) | Screen::Live(_) | Screen::Browser(_)) => {
                 path::parse(&text).filter(|p| p.is_file()).map(Action::Open)
             }
             (Event::Key(key), screen) if key.kind == KeyEventKind::Press => match screen {
                 Screen::Launcher(launcher) => launcher.key(key),
                 Screen::Browser(browser) => browser.key(key),
                 Screen::Player(player) => player.key(key),
+                Screen::Live(live) => live.key(key),
                 Screen::Loading(_) => {
                     matches!(key.code, event::KeyCode::Esc).then_some(Action::Back)
                 }
@@ -149,6 +168,14 @@ impl App {
         match action {
             Action::Open(path) => self.screen = Screen::Loading(Loading::start(path)),
             Action::Browse(dir) => self.screen = Screen::Browser(Browser::new(dir)),
+            Action::Listen => {
+                self.screen = match Live::open(self.device.as_deref()) {
+                    Ok(live) => Screen::Live(Box::new(live)),
+                    Err(error) => {
+                        Screen::Launcher(Launcher::with_error(format!("cannot listen: {error}")))
+                    }
+                }
+            }
             Action::Back => self.screen = Screen::Launcher(Launcher::default()),
             Action::Quit => self.quit = true,
         }
@@ -160,6 +187,7 @@ impl App {
             Screen::Launcher(launcher) => launcher.render(frame, area),
             Screen::Browser(browser) => browser.render(frame, area),
             Screen::Player(player) => player.render(frame, area),
+            Screen::Live(live) => live.render(frame, area),
             Screen::Loading(loading) => {
                 let [_, middle, _] = Layout::vertical([
                     Constraint::Fill(1),
